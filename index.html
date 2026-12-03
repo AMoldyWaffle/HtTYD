@@ -1,284 +1,143 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HtTYD</title>
-
 <style>
-* {
-    box-sizing: border-box;
-}
-
-body {
-    margin: 0;
-    background: #101116;
-    color: #eee;
-    font-family: Arial, sans-serif;
-}
-
-header {
-    padding: 30px 6%;
-    background: #171820;
-    border-bottom: 1px solid #292a33;
-}
-
-.logo {
-    font-size: 27px;
-    font-weight: 800;
-    letter-spacing: 3px;
-    color: #e9a849;
-}
-
-main {
-    max-width: 1400px;
-    margin: auto;
-    padding: 35px 6%;
-}
-
-.toolbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 15px;
-    flex-wrap: wrap;
-    margin-bottom: 25px;
-}
-
-h2 {
-    margin: 0;
-}
-
-input {
-    padding: 12px 15px;
-    width: 260px;
-    max-width: 100%;
-    background: #1b1c24;
-    border: 1px solid #353641;
-    border-radius: 7px;
-    color: white;
-    outline: none;
-}
-
-input:focus {
-    border-color: #e9a849;
-}
-
-#status {
-    color: #858693;
-    font-size: 13px;
-    margin-bottom: 20px;
-}
-
-.games {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
-    gap: 18px;
-}
-
-.game {
-    text-decoration: none;
-    color: white;
-    background: #1b1c24;
-    border: 1px solid #292a33;
-    border-radius: 9px;
-    overflow: hidden;
-    transition: .2s;
-}
-
-.game:hover {
-    transform: translateY(-4px);
-    border-color: #e9a849;
-}
-
-.icon {
-    aspect-ratio: 1.5;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #252630;
-    color: #e9a849;
-    font-size: 42px;
-    font-weight: bold;
-    letter-spacing: 2px;
-}
-
-.info {
-    padding: 15px;
-}
-
-.name {
-    font-size: 15px;
-    font-weight: bold;
-    overflow-wrap: anywhere;
-}
-
-.source {
-    color: #858693;
-    font-size: 12px;
-    margin-top: 8px;
-}
-
-.empty {
-    grid-column: 1 / -1;
-    padding: 40px;
-    text-align: center;
-    color: #858693;
-    background: #1b1c24;
-    border-radius: 8px;
-}
-
-footer {
-    padding: 25px;
-    text-align: center;
-    color: #62636e;
-    font-size: 12px;
-}
-
-@media(max-width: 500px) {
-    main {
-        padding: 25px 5%;
-    }
-
-    .games {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
-    }
-}
+*{box-sizing:border-box}
+body{margin:0;background:#101116;color:#eee;font-family:Arial,sans-serif}
+header{padding:25px 6%;background:#171820;border-bottom:1px solid #292a33}
+.logo{font-size:27px;font-weight:800;letter-spacing:3px;color:#e9a849}
+main{max-width:1400px;margin:auto;padding:35px 6%}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin-bottom:22px}
+h2{margin:0;font-size:22px}
+input{padding:12px 15px;width:260px;max-width:100%;background:#1b1c24;border:1px solid #353641;border-radius:7px;color:white;outline:none}
+input:focus{border-color:#e9a849}
+button{padding:10px 14px;background:#252630;border:1px solid #3a3b46;border-radius:6px;color:#eee;cursor:pointer}
+button:hover{border-color:#e9a849;color:#e9a849}
+#status{color:#858693;font-size:13px;margin-bottom:20px}
+.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:18px}
+.game{color:white;background:#1b1c24;border:1px solid #292a33;border-radius:9px;overflow:hidden;cursor:pointer;transition:.2s}
+.game:hover{transform:translateY(-3px);border-color:#e9a849}
+.icon{aspect-ratio:1.5;display:flex;align-items:center;justify-content:center;background:#252630;color:#e9a849;font-size:42px;font-weight:bold;letter-spacing:2px}
+.info{padding:15px}.name{font-size:15px;font-weight:bold;overflow-wrap:anywhere}
+.source{color:#858693;font-size:12px;margin-top:8px}
+.file-list{display:flex;flex-direction:column;gap:8px}
+.file{display:flex;align-items:center;gap:12px;padding:14px;background:#1b1c24;border:1px solid #292a33;border-radius:7px;color:#eee;cursor:pointer;text-align:left}
+.file:hover{border-color:#e9a849}
+.file-type{color:#e9a849;width:22px}
+.file-name{overflow-wrap:anywhere}
+#viewer{display:none}
+#source{white-space:pre;overflow:auto;background:#15161d;border:1px solid #292a33;border-radius:8px;padding:18px;font:13px/1.55 Consolas,monospace;max-height:75vh;tab-size:4}
+.empty{padding:35px;text-align:center;color:#858693;background:#1b1c24;border-radius:8px}
+footer{padding:25px;text-align:center;color:#62636e;font-size:12px}
+@media(max-width:500px){main{padding:25px 5%}.games{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}
 </style>
 </head>
-
 <body>
-
-<header>
-    <div class="logo">HtTYD</div>
-</header>
-
+<header><div class="logo">HtTYD</div></header>
 <main>
-    <div class="toolbar">
-        <h2>Games</h2>
-        <input id="search" type="search" placeholder="Search games...">
-    </div>
-
+  <section id="library">
+    <div class="toolbar"><h2>Games</h2><input id="search" type="search" placeholder="Search games..."></div>
     <div id="status">Loading games...</div>
     <div class="games" id="games"></div>
+  </section>
+  <section id="browser" style="display:none">
+    <div class="toolbar">
+      <div><button id="back">← Games</button> <button id="up" style="display:none">↑ Up</button></div>
+      <h2 id="folder-title">Game files</h2>
+    </div>
+    <div id="folder-status"></div>
+    <div class="file-list" id="files"></div>
+  </section>
+  <section id="viewer">
+    <div class="toolbar"><div><button id="back-to-folder">← Back to files</button></div><h2 id="file-title">Source</h2></div>
+    <div id="file-status"></div>
+    <pre id="source"></pre>
+  </section>
 </main>
-
 <footer>HtTYD Game Library</footer>
-
 <script>
-const OWNER = "AMoldyWaffle";
-const REPO = "HtTYD";
-const BRANCH = "main";
-const DIRECTORY = "Games";
+const OWNER="AMoldyWaffle",REPO="HtTYD",BRANCH="main",ROOT="Games";
+const API_ROOT="https://api.github.com/repos/"+OWNER+"/"+REPO+"/contents/";
+const gamesEl=document.getElementById("games"),searchEl=document.getElementById("search");
+const library=document.getElementById("library"),browser=document.getElementById("browser"),viewer=document.getElementById("viewer");
+const filesEl=document.getElementById("files"),folderStatus=document.getElementById("folder-status");
+let games=[],currentPath=ROOT,previousPath=ROOT;
 
-const API = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${DIRECTORY}?ref=${BRANCH}`;
-
-const gamesElement = document.getElementById("games");
-const statusElement = document.getElementById("status");
-const searchElement = document.getElementById("search");
-
-let games = [];
-
-function makeIcon(name) {
-    const words = name
-        .replace(/[-_]/g, " ")
-        .trim()
-        .split(/\s+/);
-
-    if (words.length === 1) {
-        return words[0].substring(0, 2).toUpperCase();
-    }
-
-    return (words[0][0] + words[1][0]).toUpperCase();
+function apiUrl(path){return API_ROOT+path.split("/").map(encodeURIComponent).join("/")+"?ref="+encodeURIComponent(BRANCH)}
+function iconText(name){const w=name.replace(/[-_]/g," ").trim().split(/\s+/);return (w.length===1?w[0].slice(0,2):w[0][0]+w[1][0]).toUpperCase()}
+function show(section){library.style.display=section==="library"?"block":"none";browser.style.display=section==="browser"?"block":"none";viewer.style.display=section==="viewer"?"block":"none"}
+function makeGameCard(game){
+ const card=document.createElement("div");card.className="game";card.tabIndex=0;
+ const icon=document.createElement("div");icon.className="icon";icon.textContent=iconText(game.name);
+ const info=document.createElement("div");info.className="info";
+ const name=document.createElement("div");name.className="name";name.textContent=game.name;
+ const hint=document.createElement("div");hint.className="source";hint.textContent="Browse game files →";
+ info.append(name,hint);card.append(icon,info);
+ card.addEventListener("click",()=>openFolder(game.path));
+ card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openFolder(game.path)}});
+ return card;
 }
-
-function createGameCard(game) {
-    const card = document.createElement("a");
-
-    card.className = "game";
-    card.href = game.url;
-
-    const icon = document.createElement("div");
-    icon.className = "icon";
-    icon.textContent = makeIcon(game.name);
-
-    const info = document.createElement("div");
-    info.className = "info";
-
-    const name = document.createElement("div");
-    name.className = "name";
-    name.textContent = game.name;
-
-    const source = document.createElement("div");
-    source.className = "source";
-    source.textContent = "View GitHub source ↗";
-
-    info.append(name, source);
-    card.append(icon, info);
-
-    return card;
+function renderGames(){
+ const q=searchEl.value.toLowerCase().trim();
+ const filtered=games.filter(g=>g.name.toLowerCase().includes(q));
+ gamesEl.replaceChildren();
+ if(!filtered.length){const e=document.createElement("div");e.className="empty";e.textContent="No games found.";gamesEl.append(e);return}
+ filtered.forEach(g=>gamesEl.append(makeGameCard(g)));
 }
-
-function renderGames() {
-    const query = searchElement.value.toLowerCase().trim();
-
-    const filtered = games.filter(game =>
-        game.name.toLowerCase().includes(query)
-    );
-
-    gamesElement.replaceChildren();
-
-    if (filtered.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "empty";
-        empty.textContent = "No games found.";
-        gamesElement.appendChild(empty);
-        return;
-    }
-
-    filtered.forEach(game => {
-        gamesElement.appendChild(createGameCard(game));
-    });
+async function getJson(path){
+ const response=await fetch(apiUrl(path),{headers:{"Accept":"application/vnd.github+json"}});
+ if(!response.ok)throw new Error("GitHub API returned "+response.status+" for "+path);
+ return response.json();
 }
-
-async function loadGames() {
-    try {
-        const response = await fetch(API);
-
-        if (!response.ok) {
-            throw new Error(`GitHub API returned ${response.status}`);
-        }
-
-        const contents = await response.json();
-
-        games = contents
-            .filter(item => item.type === "dir")
-            .map(item => ({
-                name: item.name,
-                url: `https://github.com/${OWNER}/${REPO}/tree/${BRANCH}/${DIRECTORY}/${item.path.split("/").map(encodeURIComponent).join("/")}`
-            }))
-            .sort((a, b) => a.name.localeCompare(b.name));
-
-        renderGames();
-
-        statusElement.textContent =
-            `${games.length} games available`;
-
-    } catch (error) {
-        console.error(error);
-
-        statusElement.textContent = "Unable to load games.";
-
-        gamesElement.textContent = error.message;
-    }
+async function loadGames(){
+ try{
+  const items=await getJson(ROOT);
+  games=items.filter(x=>x.type==="dir").map(x=>({name:x.name,path:x.path})).sort((a,b)=>a.name.localeCompare(b.name));
+  renderGames();document.getElementById("status").textContent=games.length+" games available";
+ }catch(e){document.getElementById("status").textContent="Unable to load games: "+e.message}
 }
-
-searchElement.addEventListener("input", renderGames);
-
+async function openFolder(path){
+ currentPath=path;show("browser");
+ document.getElementById("folder-title").textContent=path.split("/").pop();
+ document.getElementById("up").style.display=path.split("/").length>1?"inline-block":"none";
+ folderStatus.textContent="Loading files...";filesEl.replaceChildren();
+ try{
+  const items=await getJson(path);
+  folderStatus.textContent=items.length+" items";
+  items.sort((a,b)=>(a.type==="dir"?0:1)-(b.type==="dir"?0:1)||a.name.localeCompare(b.name));
+  if(!items.length){filesEl.innerHTML='<div class="empty">This folder is empty.</div>';return}
+  for(const item of items){
+   const row=document.createElement("button");row.className="file";
+   const type=document.createElement("span");type.className="file-type";type.textContent=item.type==="dir"?"▸":"▤";
+   const name=document.createElement("span");name.className="file-name";name.textContent=item.name;
+   row.append(type,name);
+   row.addEventListener("click",()=>item.type==="dir"?openFolder(item.path):openFile(item.path,item.name,item.size));
+   filesEl.append(row);
+  }
+ }catch(e){folderStatus.textContent="Unable to load folder: "+e.message}
+}
+async function openFile(path,name,size){
+ previousPath=currentPath;show("viewer");
+ document.getElementById("file-title").textContent=name;
+ const status=document.getElementById("file-status"),source=document.getElementById("source");
+ source.textContent="";status.textContent="Loading source...";
+ if(size>1000000){status.textContent="This file is larger than 1 MB, so GitHub's contents API cannot preview it here.";return}
+ try{
+  const data=await getJson(path);
+  if(!data.content){status.textContent="No text preview is available for this file.";return}
+  const bytes=Uint8Array.from(atob(data.content.replace(/\s/g,"")),c=>c.charCodeAt(0));
+  source.textContent=new TextDecoder("utf-8").decode(bytes);
+  status.textContent=path;
+ }catch(e){status.textContent="Unable to load source: "+e.message}
+}
+document.getElementById("back").addEventListener("click",()=>show("library"));
+document.getElementById("up").addEventListener("click",()=>openFolder(currentPath.split("/").slice(0,-1).join("/")));
+document.getElementById("back-to-folder").addEventListener("click",()=>openFolder(previousPath));
+searchEl.addEventListener("input",renderGames);
 loadGames();
 </script>
-
 </body>
 </html>
