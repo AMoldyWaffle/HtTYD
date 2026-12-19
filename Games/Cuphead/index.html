@@ -42,7 +42,6 @@
   </div>
   <div id="saveNotice" role="status"></div>
 
-  <script src="Build/UnityLoader.js"></script>
   <script>
   (() => {
     'use strict';
@@ -364,11 +363,64 @@
       return URL.createObjectURL(blob);
     }
 
+    // Load the Unity runtime and its JSON configuration from the same host.
+    // UnityLoader resolves framework/memory URLs relative to the JSON URL, so
+    // using a matching host avoids a hidden dependency on the <base> CDN.
+    async function loadUnityRuntime() {
+      if (typeof UnityLoader !== 'undefined' && UnityLoader && UnityLoader.instantiate) {
+        return 'https://cdn.jsdelivr.net/gh/AMoldyWaffle/Cuphead@main/Build/CupheadPort.json';
+      }
+      const roots = [
+        'https://cdn.jsdelivr.net/gh/AMoldyWaffle/Cuphead@main/',
+        'https://raw.githubusercontent.com/AMoldyWaffle/Cuphead/main/',
+        'https://cdn.statically.io/gh/AMoldyWaffle/Cuphead/main/',
+        'https://github.com/AMoldyWaffle/Cuphead/raw/refs/heads/main/'
+      ];
+      const failures = [];
+      for (const root of roots) {
+        const loaderUrl = root + 'Build/UnityLoader.js';
+        const configUrl = root + 'Build/CupheadPort.json';
+        try {
+          statusEl.textContent = 'Loading Unity runtime...';
+          detailEl.textContent = 'Trying ' + new URL(root).hostname;
+          await new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = loaderUrl;
+            script.async = true;
+            const timer = setTimeout(() => {
+              script.remove();
+              reject(new Error('Timed out loading UnityLoader.js'));
+            }, 20000);
+            script.onload = () => { clearTimeout(timer); resolve(); };
+            script.onerror = () => { clearTimeout(timer); script.remove(); reject(new Error('Script request failed')); };
+            document.head.appendChild(script);
+          });
+          if (typeof UnityLoader === 'undefined' || !UnityLoader || typeof UnityLoader.instantiate !== 'function') {
+            throw new Error('The script loaded but did not expose UnityLoader.instantiate');
+          }
+          const check = await fetch(configUrl, { cache: 'no-cache' });
+          if (!check.ok) throw new Error('Build configuration returned HTTP ' + check.status);
+          await check.json();
+          return configUrl;
+        } catch (error) {
+          failures.push(new URL(root).hostname + ': ' + (error.message || error));
+          // UnityLoader uses `var UnityLoader = UnityLoader || ...`; clear a
+          // partially loaded/previous mirror before the next attempt.
+          window.UnityLoader = undefined;
+          // Remove a failed script before trying the next mirror.
+          document.querySelectorAll('script[src]').forEach(node => {
+            if (node.src === loaderUrl) node.remove();
+          });
+        }
+      }
+      throw new Error('Could not load Cuphead Unity runtime from any source. ' + failures.join(' | ') +
+        '. If every host is blocked by your network, this page cannot start the game until one source is reachable.');
+    }
+
     async function start() {
       try {
-        if (typeof UnityLoader === 'undefined') {
-          throw new Error('Build/UnityLoader.js did not load. The CDN may be blocked or unavailable.');
-        }
+        statusEl.textContent = 'Connecting to a Cuphead file source...';
+        const configUrl = await loadUnityRuntime();
         statusEl.textContent = 'Downloading Cuphead data (this is a large game)...';
         const [dataUrl, wasmUrl, asmUrl] = await Promise.all([
           downloadParts('CupheadPort.data.unityweb', 103, 'CupheadPort.data.unityweb'),
@@ -388,7 +440,7 @@
         statusEl.textContent = 'Starting Cuphead...';
         detailEl.textContent = 'Game files are ready. Initializing Unity WebGL.';
         barEl.style.width = '100%';
-        const instance = UnityLoader.instantiate('gameContainer', 'Build/CupheadPort.json', (unityInstance, progress) => {
+        const instance = UnityLoader.instantiate('gameContainer', configUrl, (unityInstance, progress) => {
           const pct = Math.round(progress * 100);
           statusEl.textContent = `Initializing Cuphead... ${pct}%`;
           barEl.style.width = pct + '%';
