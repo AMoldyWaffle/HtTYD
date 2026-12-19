@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Cuphead</title>
+  <base href="https://cdn.jsdelivr.net/gh/AMoldyWaffle/Cuphead@main/">
+  <style>
+    *{box-sizing:border-box}
+    html,body{width:100%;height:100%;margin:0;background:#000;overflow:hidden;color:#fff;font-family:Arial,sans-serif}
+    #gameContainer{position:fixed;inset:0;width:100vw;height:100vh}
+    #gameContainer canvas{width:100%!important;height:100%!important;object-fit:contain;outline:none}
+    #loading{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#080808;padding:24px;text-align:center}
+    #brand{font-family:Georgia,serif;font-size:clamp(34px,7vw,64px);font-weight:900;letter-spacing:2px;color:#f1dfbf;text-shadow:3px 3px 0 #8e201d;margin-bottom:18px}
+    #status{font-size:15px;color:#ddd;margin:8px 0 14px;max-width:90vw;overflow-wrap:anywhere}
+    #track{width:min(520px,88vw);height:12px;background:#292929;border:1px solid #666;border-radius:10px;overflow:hidden}
+    #bar{height:100%;width:0;background:linear-gradient(90deg,#8e201d,#e9b75c);transition:width .12s}
+    #detail{font-size:12px;color:#999;margin-top:10px}
+    #error{display:none;max-width:700px;color:#ff8c8c;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;margin-top:18px}
+    #retry{display:none;margin-top:14px;padding:10px 18px;background:#8e201d;color:white;border:0;border-radius:5px;font-weight:bold;cursor:pointer}
+    #saveTools{position:fixed;z-index:10;top:12px;right:12px;display:flex;gap:8px}
+    #saveTools button{border:1px solid #d7b879;background:rgba(25,20,17,.92);color:#fff;padding:9px 13px;border-radius:5px;font-weight:bold;cursor:pointer;box-shadow:0 2px 8px #0008}
+    #saveTools button:hover{background:#63301f}
+    #saveFile{display:none}
+    #saveNotice{position:fixed;z-index:11;top:54px;right:12px;max-width:min(360px,85vw);padding:9px 12px;background:#171717;border:1px solid #9b7944;border-radius:5px;color:#fff;font-size:12px;display:none;white-space:pre-wrap}
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div id="brand">CUPHEAD</div>
+    <div id="status">Preparing game files...</div>
+    <div id="track"><div id="bar"></div></div>
+    <div id="detail">First load is approximately 2.2 GB. Cached files may make later loads faster.</div>
+    <div id="error"></div>
+    <button id="retry" onclick="location.reload()">RETRY</button>
+  </div>
+  <div id="gameContainer"></div>
+  <div id="saveTools">
+    <button id="saveButton" type="button">SAVE</button>
+    <button id="loadButton" type="button">LOAD</button>
+    <input id="saveFile" type="file" accept=".json,application/json">
+  </div>
+  <div id="saveNotice" role="status"></div>
+
+  <script src="Build/UnityLoader.js"></script>
+  <script>
+  (() => {
+    'use strict';
+    const TOTAL_PARTS = 108;
+    const EXPECTED_BYTES = 2203390137;
+    const CACHE_NAME = 'cuphead-amoldywaffle-v1';
+    const statusEl = document.getElementById('status');
+    const detailEl = document.getElementById('detail');
+    const barEl = document.getElementById('bar');
+    const errorEl = document.getElementById('error');
+    const retryEl = document.getElementById('retry');
+    const loadingEl = document.getElementById('loading');
+    const saveNotice = document.getElementById('saveNotice');
+    const saveFileInput = document.getElementById('saveFile');
+    const saveButton = document.getElementById('saveButton');
+    const loadButton = document.getElementById('loadButton');
+
+    function notifySave(message, isError = false) {
+      saveNotice.textContent = message;
+      saveNotice.style.display = 'block';
+      saveNotice.style.borderColor = isError ? '#d65b5b' : '#9b7944';
+      clearTimeout(notifySave.timer);
+      notifySave.timer = setTimeout(() => { saveNotice.style.display = 'none'; }, 6500);
+    }
+
+    // Unity WebGL stores persistent files (including PlayerPrefs/save files) in
+    // Emscripten's EM_FS database, in the FILE_DATA object store. UnityCache is
+    // a separate database containing downloaded game assets and MUST NOT be
+    // included in a progress backup.
+    const SAVE_DB_NAME = 'EM_FS';
+    const SAVE_STORE_NAME = 'FILE_DATA';
+    const MAX_SAVE_BYTES = 32 * 1024 * 1024;
+
+    function encodeSaveValue(value) {
+      if (value instanceof ArrayBuffer) {
+        return { __cupheadSaveType: 'ArrayBuffer', data: bufferToBase64(value) };
+      }
+      if (ArrayBuffer.isView(value)) {
+        const copy = value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
+        return { __cupheadSaveType: 'TypedArray', name: value.constructor.name, data: bufferToBase64(copy) };
+      }
+      if (value instanceof Blob) {
+        throw new Error('Unexpected large Blob in the save database. The backup was stopped to avoid exporting game assets.');
+      }
+      if (Array.isArray(value)) return value.map(encodeSaveValue);
+      if (value && typeof value === 'object') {
+        const out = {};
+        for (const [key, item] of Object.entries(value)) out[key] = encodeSaveValue(item);
+        return out;
+      }
+      if (typeof value === 'bigint') return { __cupheadSaveType: 'BigInt', data: value.toString() };
+      return value;
+    }
+
+    function decodeSaveValue(value) {
+      if (!value || typeof value !== 'object') return value;
+      if (value.__cupheadSaveType === 'ArrayBuffer') return base64ToBuffer(value.data);
+      if (value.__cupheadSaveType === 'TypedArray') {
+        const buffer = base64ToBuffer(value.data);
+        const types = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array,
+          Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array };
+        const Type = types[value.name];
+        if (!Type) throw new Error('Unsupported typed array in save: ' + value.name);
+        return new Type(buffer);
+      }
+      if (value.__cupheadSaveType === 'BigInt') return BigInt(value.data);
+      if (Array.isArray(value)) return value.map(decodeSaveValue);
+      const out = {};
+      for (const [key, item] of Object.entries(value)) out[key] = decodeSaveValue(item);
+      return out;
+    }
+
+    function bufferToBase64(buffer) {
+      const bytes = new Uint8Array(buffer);
+      const chunks = [];
+      const step = 0x6000;
+      for (let i = 0; i < bytes.length; i += step) {
+        chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + step)));
+      }
+      return btoa(chunks.join(''));
+    }
+
+    function base64ToBuffer(data) {
+      const binary = atob(data);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes.buffer;
+    }
+
+    async function openSaveDatabase() {
+      if (!indexedDB.databases) throw new Error('This browser cannot safely check for the Unity save database. Update to a current Chrome-based browser.');
+      const knownDatabases = await indexedDB.databases();
+      if (!knownDatabases.some(info => info.name === SAVE_DB_NAME)) {
+        throw new Error('Cuphead has not created its Unity save database yet. Play until the game saves progress, then press SAVE again.');
+      }
+      return await new Promise((resolve, reject) => {
+        const request = indexedDB.open(SAVE_DB_NAME);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('Could not open Unity save storage.'));
+        request.onblocked = () => reject(new Error('Close other Cuphead tabs, then try again.'));
+      });
+    }
+
+    async function flushUnitySave() {
+      const module = window.unityInstance && window.unityInstance.Module;
+      const fs = module && module.FS;
+      if (fs && typeof fs.syncfs === 'function') {
+        await new Promise((resolve, reject) => {
+          fs.syncfs(false, error => error ? reject(error) : resolve());
+        });
+        return true;
+      }
+      // Some UnityLoader builds do not expose Module.FS. In that case we can
+      // back up data already committed to IndexedDB, but cannot force a flush.
+      return false;
+    }
+
+    async function exportGameSave() {
+      if (!window.indexedDB) throw new Error('This browser does not support IndexedDB save storage.');
+      const flushed = await flushUnitySave();
+      const db = await openSaveDatabase();
+      try {
+        if (!db.objectStoreNames.contains(SAVE_STORE_NAME)) {
+          throw new Error('Unity save database exists, but its FILE_DATA store is missing. No backup was made.');
+        }
+        const records = await new Promise((resolve, reject) => {
+          const tx = db.transaction(SAVE_STORE_NAME, 'readonly');
+          const store = tx.objectStore(SAVE_STORE_NAME);
+          const rows = [];
+          const request = store.openCursor();
+          request.onsuccess = event => {
+            const cursor = event.target.result;
+            if (!cursor) return resolve(rows);
+            rows.push({ key: encodeSaveValue(cursor.primaryKey), value: encodeSaveValue(cursor.value) });
+            cursor.continue();
+          };
+          request.onerror = () => reject(request.error || new Error('Could not read Unity save records.'));
+          tx.onerror = () => reject(tx.error || new Error('Could not read Unity save storage.'));
+          tx.onabort = () => reject(tx.error || new Error('Unity save backup was interrupted.'));
+        });
+        if (!records.length) {
+          throw new Error('No saved progress was found in Unity storage yet. Play until Cuphead saves, then press SAVE.');
+        }
+        const payload = {
+          format: 'cuphead-unity-progress',
+          formatVersion: 2,
+          createdAt: new Date().toISOString(),
+          pageOrigin: location.origin,
+          pagePath: location.pathname,
+          database: SAVE_DB_NAME,
+          store: SAVE_STORE_NAME,
+          keyPath: db.transaction(SAVE_STORE_NAME, 'readonly').objectStore(SAVE_STORE_NAME).keyPath,
+          records
+        };
+        const json = JSON.stringify(payload);
+        const size = new Blob([json]).size;
+        if (size > MAX_SAVE_BYTES) {
+          throw new Error('The save data is unexpectedly large (' + (size / 1048576).toFixed(1) + ' MB). Backup stopped rather than risking another string-length crash.');
+        }
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'cuphead-progress-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        notifySave('Progress backup created (' + records.length + ' Unity save record(s), ' + (size / 1024).toFixed(1) + ' KB).' + (flushed ? ' Unity storage was synced first.' : ' Existing IndexedDB data was backed up; this Unity build does not expose a manual sync function.'));
+      } finally {
+        db.close();
+      }
+    }
+
+    async function restoreGameSave(save) {
+      if (!save || save.format !== 'cuphead-unity-progress' || save.formatVersion !== 2 ||
+          save.database !== SAVE_DB_NAME || save.store !== SAVE_STORE_NAME || !Array.isArray(save.records)) {
+        throw new Error('This is not a supported Cuphead progress backup. Create a new backup with the updated SAVE button.');
+      }
+      if (save.pageOrigin !== location.origin || save.pagePath !== location.pathname) {
+        throw new Error('This backup belongs to a different page address. Open the same Cuphead page where it was created, then load it there.');
+      }
+      if (!confirm('Restore Cuphead progress from this backup? Matching Unity save records will be replaced, then the game will reload.')) return;
+
+      const db = await openSaveDatabase();
+      try {
+        if (!db.objectStoreNames.contains(SAVE_STORE_NAME)) {
+          throw new Error('Cuphead Unity save storage is not initialized on this page. Start the game once, then try LOAD again.');
+        }
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(SAVE_STORE_NAME, 'readwrite');
+          const store = tx.objectStore(SAVE_STORE_NAME);
+          for (const row of save.records) {
+            const key = decodeSaveValue(row.key);
+            const value = decodeSaveValue(row.value);
+            if (store.keyPath === null) store.put(value, key);
+            else store.put(value);
+          }
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error || new Error('Could not write the restored progress.'));
+          tx.onabort = () => reject(tx.error || new Error('Progress restore was interrupted.'));
+        });
+      } finally {
+        db.close();
+      }
+      notifySave('Progress restored to Unity storage. Reloading Cuphead now...');
+      setTimeout(() => location.reload(), 1000);
+    }
+
+    saveButton.addEventListener('click', async () => {
+      if (saveButton.disabled) return;
+      saveButton.disabled = true;
+      try {
+        notifySave('Syncing and backing up Cuphead progress...');
+        await exportGameSave();
+      } catch (error) {
+        console.error('Cuphead SAVE failed:', error);
+        notifySave('SAVE failed: ' + (error && error.message ? error.message : error), true);
+      } finally {
+        saveButton.disabled = false;
+      }
+    });
+
+    loadButton.addEventListener('click', () => {
+      saveFileInput.value = '';
+      saveFileInput.click();
+    });
+
+    saveFileInput.addEventListener('change', async () => {
+      const file = saveFileInput.files && saveFileInput.files[0];
+      if (!file) return;
+      try {
+        if (file.size > MAX_SAVE_BYTES) throw new Error('This backup is larger than the safe 32 MB limit.');
+        const save = JSON.parse(await file.text());
+        await restoreGameSave(save);
+      } catch (error) {
+        console.error('Cuphead LOAD failed:', error);
+        notifySave('LOAD failed: ' + (error && error.message ? error.message : error), true);
+      } finally {
+        saveFileInput.value = '';
+      }
+    });
+    let loadedBytes = 0;
+    let completedParts = 0;
+
+    function updateProgress(label) {
+      const pct = Math.min(99, loadedBytes / EXPECTED_BYTES * 100);
+      barEl.style.width = pct.toFixed(2) + '%';
+      statusEl.textContent = label || 'Downloading game data...';
+      detailEl.textContent = `${(loadedBytes / 1048576).toFixed(1)} MB received · ${completedParts}/${TOTAL_PARTS} parts`;
+    }
+
+    function fail(error) {
+      console.error('Cuphead loading error:', error);
+      statusEl.textContent = 'The game could not be loaded.';
+      detailEl.textContent = 'Check your connection and make sure the repository CDN is reachable.';
+      errorEl.style.display = 'block';
+      errorEl.textContent = String(error && error.message ? error.message : error);
+      retryEl.style.display = 'inline-block';
+    }
+
+    async function fetchPart(relativePath) {
+      // jsDelivr can return 403 for individual large repository objects.
+      // Retry the exact same file through GitHub's raw host before failing.
+      const urls = [
+        new URL(relativePath, 'https://cdn.jsdelivr.net/gh/AMoldyWaffle/Cuphead@main/').href,
+        new URL(relativePath, 'https://raw.githubusercontent.com/AMoldyWaffle/Cuphead/main/').href
+      ];
+      const failures = [];
+      for (const url of urls) {
+        try {
+          const response = await fetch(url, {cache: 'no-cache'});
+          if (!response.ok) {
+            failures.push(`${new URL(url).hostname}: HTTP ${response.status}`);
+            continue;
+          }
+          const buffer = await response.arrayBuffer();
+          if (!buffer.byteLength) throw new Error('The server returned an empty file.');
+          loadedBytes += buffer.byteLength;
+          completedParts++;
+          updateProgress('Downloading Cuphead files...');
+          return buffer;
+        } catch (error) {
+          failures.push(`${new URL(url).hostname}: ${error.message}`);
+        }
+      }
+      throw new Error(`Could not download ${relativePath}. Tried jsDelivr and raw GitHub. ${failures.join(' | ')}`);
+    }
+
+    async function downloadParts(prefix, count, cacheKey) {
+      const cache = ('caches' in window) ? await caches.open(CACHE_NAME) : null;
+      if (cache) {
+        const cached = await cache.match(cacheKey);
+        if (cached) {
+          const blob = await cached.blob();
+          loadedBytes += blob.size;
+          completedParts += count;
+          updateProgress('Loading cached game files...');
+          return URL.createObjectURL(blob);
+        }
+      }
+
+      const parts = new Array(count);
+      let next = 1;
+      const workers = Array.from({length: 4}, async () => {
+        while (true) {
+          const index = next++;
+          if (index > count) return;
+          parts[index - 1] = await fetchPart(`Build/${prefix}.part${index}`);
+        }
+      });
+      await Promise.all(workers);
+      const blob = new Blob(parts);
+      parts.fill(null);
+      if (cache) {
+        try { await cache.put(cacheKey, new Response(blob)); }
+        catch (e) { console.warn('Could not save this file to browser cache:', e); }
+      }
+      return URL.createObjectURL(blob);
+    }
+
+    async function start() {
+      try {
+        if (typeof UnityLoader === 'undefined') {
+          throw new Error('Build/UnityLoader.js did not load. The CDN may be blocked or unavailable.');
+        }
+        statusEl.textContent = 'Downloading Cuphead data (this is a large game)...';
+        const [dataUrl, wasmUrl, asmUrl] = await Promise.all([
+          downloadParts('CupheadPort.data.unityweb', 103, 'CupheadPort.data.unityweb'),
+          downloadParts('CupheadPort.wasm.code.unityweb', 2, 'CupheadPort.wasm.code.unityweb'),
+          downloadParts('CupheadPort.asm.code.unityweb', 3, 'CupheadPort.asm.code.unityweb')
+        ]);
+
+        const originalOpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function(method, url, ...rest) {
+          const address = String(url);
+          if (address.includes('CupheadPort.data.unityweb')) url = dataUrl;
+          else if (address.includes('CupheadPort.wasm.code.unityweb')) url = wasmUrl;
+          else if (address.includes('CupheadPort.asm.code.unityweb')) url = asmUrl;
+          return originalOpen.call(this, method, url, ...rest);
+        };
+
+        statusEl.textContent = 'Starting Cuphead...';
+        detailEl.textContent = 'Game files are ready. Initializing Unity WebGL.';
+        barEl.style.width = '100%';
+        const instance = UnityLoader.instantiate('gameContainer', 'Build/CupheadPort.json', (unityInstance, progress) => {
+          const pct = Math.round(progress * 100);
+          statusEl.textContent = `Initializing Cuphead... ${pct}%`;
+          barEl.style.width = pct + '%';
+          // UnityLoader's progress callback is not consistent across all builds.
+          // Do not leave the loading overlay covering a game that has already started.
+          if (progress >= 1) loadingEl.remove();
+        });
+        window.unityInstance = instance;
+        // The original Cuphead page removes its loading text immediately after
+        // instantiate(). Audio can start while the custom overlay remains above
+        // the canvas, making the game appear stuck. Remove it after Unity has
+        // accepted the startup request; the canvas remains in gameContainer.
+        loadingEl.remove();
+      } catch (error) { fail(error); }
+    }
+
+    start();
+  })();
+  </script>
+</body>
+</html>
