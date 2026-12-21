@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101810">
+<title>Plants vs. Zombies — Portable</title>
+<style>
+:root{color-scheme:dark;--bg:#101810;--panel:#18251a;--line:#38513a;--green:#8acb68;--muted:#a9b7a6;--red:#ff7777}
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;background:#050805;color:#f2f6ef;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+body{overflow:hidden}
+button{font:600 13px/1.2 inherit;color:#edf5e8;background:#243727;border:1px solid #52734e;border-radius:7px;padding:9px 12px;cursor:pointer}
+button:hover{background:#304b32;border-color:#8acb68}
+button:disabled{opacity:.45;cursor:wait}
+button.danger{border-color:#8b4c4c;background:#3b2525}
+button.danger:hover{background:#583030}
+#loading{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:22px;background:radial-gradient(ellipse at center,#1b2a1b,#070a07 70%)}
+.load-card{width:min(560px,100%);padding:25px;border:1px solid var(--line);border-radius:14px;background:#111b12;box-shadow:0 22px 80px #0009}
+h1{margin:0 0 5px;font-size:clamp(22px,4vw,32px);letter-spacing:.02em}
+.sub{color:var(--muted);margin:0 0 20px}
+#overall{height:8px;background:#263127;border-radius:20px;overflow:hidden;margin:14px 0}
+#overall>span{display:block;height:100%;width:0;background:linear-gradient(90deg,#5e9e4f,#b8df76);transition:width .15s}
+#status{font-size:13px;color:#c7d4c2;min-height:22px}
+#files{display:grid;gap:7px;margin-top:15px;max-height:32vh;overflow:auto}
+.file{display:flex;justify-content:space-between;gap:12px;padding:7px 9px;border:1px solid #293b2b;border-radius:6px;background:#0d140e;font-size:12px}
+.file span:first-child{overflow-wrap:anywhere;color:#d4e0cf}
+.file span:last-child{white-space:nowrap;color:#9fc98a}
+.file.error span:last-child{color:var(--red)}
+#retry{display:none;margin-top:14px}
+#game-shell{display:none;position:fixed;inset:0;background:#000;align-items:center;justify-content:center}
+#game-wrap{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:#000}
+canvas{display:block;outline:none;background:#000;max-width:100%;max-height:100%;object-fit:contain}
+#toolbar{position:absolute;z-index:5;top:10px;right:10px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:min(95vw,720px);opacity:.25;transition:opacity .2s}
+#toolbar:hover,#toolbar:focus-within{opacity:1}
+#toolbar button{font-size:12px;padding:8px 10px;background:#101810eF;backdrop-filter:blur(8px)}
+#console{display:none;position:absolute;z-index:6;left:10px;bottom:10px;width:min(620px,calc(100vw - 20px));max-height:35vh;overflow:auto;background:#080d09ed;border:1px solid #52664e;border-radius:8px;padding:10px;color:#c9dfc3;font:11px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#console .bad{color:#ff9292}
+#toast{position:absolute;z-index:8;bottom:14px;left:50%;transform:translateX(-50%);padding:9px 14px;border-radius:7px;background:#17251a;border:1px solid #63805d;color:#e7f5df;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+#file-input{display:none}
+@media(max-width:650px){#toolbar{top:5px;right:5px;gap:4px}#toolbar button{padding:7px;font-size:11px}.load-card{padding:18px}}
+</style>
+</head>
+<body>
+<section id="loading">
+  <div class="load-card">
+    <h1>Plants vs. Zombies</h1>
+    <p class="sub">Portable browser edition · loading game files</p>
+    <div id="overall"><span></span></div>
+    <div id="status">Checking game sources…</div>
+    <div id="files"></div>
+    <button id="retry" type="button">Retry loading</button>
+  </div>
+</section>
+
+<main id="game-shell">
+  <div id="game-wrap">
+    <canvas id="canvas" width="800" height="600" tabindex="0" aria-label="Plants vs. Zombies game"></canvas>
+    <nav id="toolbar" aria-label="Game controls">
+      <button id="save-now" type="button" title="Save current game data">Save now</button>
+      <button id="export-save" type="button" title="Download a ZIP backup">Export saves</button>
+      <button id="import-save" type="button" title="Restore a ZIP backup">Import saves</button>
+      <button id="fullscreen" type="button" title="Toggle fullscreen">Fullscreen</button>
+      <button id="console-toggle" type="button" title="Show or hide diagnostics">Console</button>
+      <button id="restart" type="button" title="Save and restart the game">Restart</button>
+      <button id="reset-save" class="danger" type="button" title="Delete this page's saved game data">Reset saves</button>
+    </nav>
+    <pre id="console" aria-live="polite"></pre>
+    <div id="toast"></div>
+  </div>
+</main>
+<input id="file-input" type="file" accept=".zip,application/zip">
+
+<script>
+(() => {
+"use strict";
+
+const ROOTS = [
+  new URL("./", location.href).href,
+  "https://cdn.jsdelivr.net/gh/AMoldyWaffle/SmallGames@main/PvZ/",
+  "https://raw.githubusercontent.com/AMoldyWaffle/SmallGames/main/PvZ/",
+  "https://cdn.statically.io/gh/AMoldyWaffle/SmallGames/main/PvZ/"
+].filter((v,i,a) => a.indexOf(v) === i);
+const PAK_PARTS = ["main.pak.part0","main.pak.part1","main.pak.part2"];
+const PROPERTY_FILES = [
+  "properties/Layout.xml",
+  "properties/default.xml",
+  "properties/partner.xml",
+  "properties/partner.xml.sig",
+  "properties/partner_logo.jpg"
+];
+const DB_NAME = "pvz-portable-save-manager-v2";
+const DB_VERSION = 1;
+const EXCLUDED = new Set(["/dev","/proc","/tmp","/properties","/main.pak"]);
+const $ = id => document.getElementById(id);
+const loading = $("loading"), gameShell = $("game-shell"), canvas = $("canvas");
+const statusEl = $("status"), fileList = $("files"), progressBar = $("overall").firstElementChild;
+const consoleEl = $("console"), toastEl = $("toast"), retryBtn = $("retry");
+let activeRoot = ROOTS[0], runtimeReady = false, resourcesReady = false, started = false;
+let saveDbPromise = null, zipPromise = null, saveTimer = null, toastTimer = null;
+let lastHashes = new Map(), consoleLines = [];
+
+function log(message, bad=false) {
+  const line = `[${new Date().toLocaleTimeString()}] ${String(message)}`;
+  consoleLines.push({line,bad}); if (consoleLines.length > 180) consoleLines.shift();
+  consoleEl.textContent = consoleLines.map(x => x.line).join("\n");
+  if (bad) consoleEl.classList.add("bad");
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+  if (bad) console.error(message); else console.log(message);
+}
+function toast(message) {
+  toastEl.textContent = message; toastEl.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>toastEl.classList.remove("show"),2600);
+}
+function setStatus(message) { statusEl.textContent = message; }
+function fileRow(name) {
+  const row=document.createElement("div"); row.className="file";
+  const a=document.createElement("span"), b=document.createElement("span");
+  a.textContent=name; b.textContent="waiting"; row.append(a,b); fileList.append(row);
+  return {progress(v){b.textContent=Math.round(v)+"%";},done(){b.textContent="ready";},fail(e){row.classList.add("error");b.textContent="failed";log(`${name}: ${e}`,true);}};
+}
+function setOverall(v){progressBar.style.width=Math.max(0,Math.min(100,v))+"%";}
+
+async function fetchFromRoot(root,path,onProgress) {
+  const url = new URL(path,root).href;
+  const response = await fetch(url,{cache:"force-cache",credentials:"omit"});
+  if(!response.ok) throw new Error(`HTTP ${response.status} (${url})`);
+  if(!response.body) {
+    const buffer=await response.arrayBuffer(); if(onProgress) onProgress(100); return buffer;
+  }
+  const total=Number(response.headers.get("content-length"))||0;
+  const reader=response.body.getReader(), chunks=[]; let received=0;
+  while(true){
+    const {done,value}=await reader.read(); if(done)break;
+    chunks.push(value); received+=value.byteLength;
+    if(onProgress&&total)onProgress(received/total*100);
+  }
+  const out=new Uint8Array(received); let offset=0;
+  for(const chunk of chunks){out.set(chunk,offset);offset+=chunk.byteLength;}
+  if(onProgress)onProgress(100);
+  return out.buffer;
+}
+async function fetchAsset(path,onProgress) {
+  const order=[activeRoot,...ROOTS.filter(r=>r!==activeRoot)];
+  const errors=[];
+  for(const root of order){
+    try { const data=await fetchFromRoot(root,path,onProgress); activeRoot=root; return data; }
+    catch(e){errors.push(`${root}: ${e.message}`);}
+  }
+  throw new Error(`All sources failed for ${path}\n${errors.join("\n")}`);
+}
+
+function loadRuntimeFrom(root) {
+  return new Promise((resolve,reject)=>{
+    const script=document.createElement("script");
+    const timer=setTimeout(()=>{script.remove();reject(new Error("Runtime initialization timed out"));},90000);
+    const module={
+      canvas,noInitialRun:true,
+      locateFile:(path)=>new URL(path,root).href,
+      print:(m)=>log(m),printErr:(m)=>log(m,true),
+      onRuntimeInitialized(){clearTimeout(timer);runtimeReady=true;resolve();},
+      onAbort(reason){clearTimeout(timer);script.remove();reject(new Error("Emscripten aborted: "+reason));}
+    };
+    window.Module=module;
+    script.src=new URL("pvz-portable.js",root).href;
+    script.async=true;
+    script.onerror=()=>{clearTimeout(timer);script.remove();reject(new Error("Could not load "+script.src));};
+    document.head.appendChild(script);
+  });
+}
+async function loadRuntime() {
+  const errors=[];
+  for(const root of ROOTS){
+    setStatus("Loading game runtime from "+new URL(root).host+"…");
+    try { activeRoot=root; await loadRuntimeFrom(root); log("Runtime ready: "+root); return; }
+    catch(e){errors.push(e.message);log(e.message,true);window.Module=undefined;}
+  }
+  throw new Error("Could not initialize the game runtime from any source.\n"+errors.join("\n"));
+}
+
+async function loadResources() {
+  fileList.innerHTML="";
+  const rows=new Map();
+  for(const name of [...PAK_PARTS,...PROPERTY_FILES]) rows.set(name,fileRow(name));
+  const total=PAK_PARTS.length+PROPERTY_FILES.length; let finished=0;
+  const buffers=new Map();
+  await Promise.all([...PAK_PARTS,...PROPERTY_FILES].map(async path=>{
+    try {
+      const data=await fetchAsset(path,pct=>{
+        rows.get(path).progress(pct);
+        setOverall((finished+pct/100)/total*100);
+      });
+      buffers.set(path,data); rows.get(path).done(); finished++; setOverall(finished/total*100);
+    } catch(e){rows.get(path).fail(e.message);throw e;}
+  }));
+  const length=PAK_PARTS.reduce((n,p)=>n+buffers.get(p).byteLength,0);
+  const pak=new Uint8Array(length);let offset=0;
+  for(const part of PAK_PARTS){const bytes=new Uint8Array(buffers.get(part));pak.set(bytes,offset);offset+=bytes.byteLength;}
+  const FS=window.Module.FS;
+  FS.writeFile("/main.pak",pak);
+  for(const path of PROPERTY_FILES){
+    const pieces=path.split("/"); let dir="";
+    for(let i=0;i<pieces.length-1;i++){dir+="/"+pieces[i];try{FS.mkdir(dir);}catch(_){}}
+    FS.writeFile("/"+path,new Uint8Array(buffers.get(path)));
+  }
+  log(`Loaded main.pak (${(length/1048576).toFixed(1)} MiB) and ${PROPERTY_FILES.length} property files.`);
+  resourcesReady=true;
+}
+
+function openSaveDB() {
+  if(saveDbPromise)return saveDbPromise;
+  saveDbPromise=new Promise((resolve,reject)=>{
+    const request=indexedDB.open(DB_NAME,DB_VERSION);
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      if(!db.objectStoreNames.contains("files"))db.createObjectStore("files",{keyPath:"path"});
+      if(!db.objectStoreNames.contains("meta"))db.createObjectStore("meta",{keyPath:"key"});
+    };
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error||new Error("IndexedDB unavailable"));
+  });
+  return saveDbPromise;
+}
+function hashBytes(bytes) {
+  let h=2166136261;
+  for(let i=0;i<bytes.length;i++){h^=bytes[i];h=Math.imul(h,16777619);}
+  return (h>>>0).toString(16)+":"+bytes.length;
+}
+function ensureDir(FS,path) {
+  const parts=path.split("/").filter(Boolean);let current="";
+  for(const part of parts){current+="/"+part;try{FS.mkdir(current);}catch(_){}}
+}
+function isExcludedPath(path) {
+  for (const blocked of EXCLUDED) {
+    if (path === blocked || path.startsWith(blocked + "/")) return true;
+  }
+  return false;
+}
+function collectGameFiles() {
+  const FS=window.Module.FS, found=[];
+  function walk(dir) {
+    let names;try{names=FS.readdir(dir);}catch(_){return;}
+    for(const name of names){
+      if(name==="."||name==="..")continue;
+      const path=(dir==="/"?"":dir)+"/"+name;
+      if(isExcludedPath(path))continue;
+      let stat;try{stat=FS.stat(path);}catch(_){continue;}
+      if(FS.isDir(stat.mode)){walk(path);continue;}
+      try{const data=FS.readFile(path);found.push({path,data:new Uint8Array(data)});}catch(_){}
+    }
+  }
+  walk("/");
+  return found;
+}
+async function restoreSaves() {
+  const db=await openSaveDB(), tx=db.transaction(["files"],"readonly");
+  const records=await new Promise((resolve,reject)=>{
+    const req=tx.objectStore("files").getAll();req.onsuccess=()=>resolve(req.result||[]);req.onerror=()=>reject(req.error);
+  });
+  const FS=window.Module.FS;
+  for(const record of records){
+    if(!record||typeof record.path!=="string"||!record.path.startsWith("/")||isExcludedPath(record.path))continue;
+    const data=new Uint8Array(record.data);
+    ensureDir(FS,record.path.slice(0,record.path.lastIndexOf("/")));
+    try{FS.writeFile(record.path,data);lastHashes.set(record.path,record.hash||hashBytes(data));}catch(e){log("Restore skipped "+record.path+": "+e.message,true);}
+  }
+  log(`Restored ${records.length} saved filesystem file(s).`);
+}
+async function saveNow(silent=false) {
+  if(!runtimeReady||!started)return;
+  try{
+    const db=await openSaveDB(), files=collectGameFiles();
+    const tx=db.transaction(["files","meta"],"readwrite");
+    const transactionDone=new Promise((resolve,reject)=>{
+      tx.oncomplete=resolve;
+      tx.onerror=()=>reject(tx.error||new Error("Save transaction failed"));
+      tx.onabort=()=>reject(tx.error||new Error("Save transaction aborted"));
+    });
+    const store=tx.objectStore("files");
+    const current=new Set(), changedHashes=new Map(), removedPaths=[];
+    for(const item of files){
+      current.add(item.path);
+      const hash=hashBytes(item.data);
+      if(lastHashes.get(item.path)!==hash){
+        const copy=item.data.slice().buffer;
+        store.put({path:item.path,data:copy,hash,updated:Date.now()});
+        changedHashes.set(item.path,hash);
+      }
+    }
+    const meta=tx.objectStore("meta");
+    const old=await new Promise((resolve,reject)=>{
+      const req=meta.get("paths");req.onsuccess=()=>resolve(req.result?.paths||[]);req.onerror=()=>reject(req.error);
+    });
+    for(const path of old)if(!current.has(path)){store.delete(path);removedPaths.push(path);}
+    meta.put({key:"paths",paths:[...current]});
+    await transactionDone;
+    for(const [path,hash] of changedHashes)lastHashes.set(path,hash);
+    for(const path of removedPaths)lastHashes.delete(path);
+    if(!silent)toast("Game data saved");
+  }catch(e){log("Save failed: "+e.message,true);if(!silent)toast("Save failed — open Console");}
+}
+async function ensureZip() {
+  if(window.JSZip)return window.JSZip;
+  if(zipPromise)return zipPromise;
+  zipPromise=(async()=>{
+    const urls=[
+      "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js",
+      "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js",
+      "https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"
+    ];
+    for(const url of urls){
+      try{
+        await new Promise((resolve,reject)=>{
+          const s=document.createElement("script");s.src=url;s.async=true;
+          s.onload=()=>resolve();s.onerror=()=>{s.remove();reject(new Error("blocked "+url));};
+          document.head.appendChild(s);
+        });
+        if(window.JSZip)return window.JSZip;
+      }catch(e){log("ZIP library fallback: "+e.message,true);}
+    }
+    throw new Error("Could not load ZIP support. Check whether a CDN is blocked.");
+  })();
+  return zipPromise;
+}
+async function exportSaves(button) {
+  const old=button.textContent;button.disabled=true;button.textContent="Exporting…";
+  try{
+    await saveNow(true);
+    const JSZip=await ensureZip(), db=await openSaveDB();
+    const tx=db.transaction("files","readonly");
+    const records=await new Promise((resolve,reject)=>{const q=tx.objectStore("files").getAll();q.onsuccess=()=>resolve(q.result||[]);q.onerror=()=>reject(q.error);});
+    if(!records.length){toast("No game save files found yet");return;}
+    const zip=new JSZip();
+    for(const rec of records)zip.file(rec.path.replace(/^\/+/,""),rec.data);
+    zip.file("PVZ-SAVE-INFO.txt","Plants vs. Zombies portable save backup\nCreated: "+new Date().toISOString()+"\nRestore with Import saves.");
+    const blob=await zip.generateAsync({type:"blob",compression:"DEFLATE",compressionOptions:{level:4}});
+    const url=URL.createObjectURL(blob),a=document.createElement("a");
+    a.href=url;a.download="pvz-saves-backup.zip";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    toast(`Exported ${records.length} file(s)`);
+  }catch(e){log("Export failed: "+e.message,true);toast("Export failed — open Console");}
+  finally{button.disabled=false;button.textContent=old;}
+}
+async function importSaves(file,button) {
+  const old=button.textContent;button.disabled=true;button.textContent="Importing…";
+  try{
+    const JSZip=await ensureZip(),zip=await JSZip.loadAsync(file);
+    const FS=window.Module.FS;let count=0;
+    for(const [name,entry] of Object.entries(zip.files)){
+      if(entry.dir||name==="PVZ-SAVE-INFO.txt")continue;
+      const path="/"+name.replace(/^\/+/,"");
+      if(path.split("/").some(part=>part===".."||part===".")||isExcludedPath(path))continue;
+      const data=await entry.async("uint8array");
+      ensureDir(FS,path.slice(0,path.lastIndexOf("/")));
+      FS.writeFile(path,data);count++;
+    }
+    lastHashes.clear();await saveNow(true);
+    toast(`Imported ${count} file(s) — restart to apply`);
+  }catch(e){log("Import failed: "+e.message,true);toast("Import failed — open Console");}
+  finally{button.disabled=false;button.textContent=old;}
+}
+
+async function startGame() {
+  if(started||!runtimeReady||!resourcesReady)return;
+  try{
+    setStatus("Restoring saved game data…");
+    await restoreSaves();
+    started=true;
+    loading.style.display="none";gameShell.style.display="flex";
+    fitCanvas();canvas.focus();
+    window.addEventListener("resize",fitCanvas);
+    window.Module.callMain([]);
+    saveTimer=setInterval(()=>saveNow(true),5000);
+    log("Game started.");
+  }catch(e){started=false;setStatus("Could not start: "+e.message);retryBtn.style.display="inline-block";log(e.stack||e.message,true);}
+}
+function fitCanvas() {
+  const scale=Math.min((gameShell.clientWidth-8)/800,(gameShell.clientHeight-8)/600);
+  canvas.style.width=Math.max(1,Math.floor(800*scale))+"px";
+  canvas.style.height=Math.max(1,Math.floor(600*scale))+"px";
+}
+async function boot() {
+  retryBtn.style.display="none";setOverall(0);
+  try{
+    await loadRuntime();
+    setStatus("Downloading game data…");
+    await loadResources();
+    setStatus("Starting game…");
+    await startGame();
+  }catch(e){
+    setStatus("Load failed: "+e.message);retryBtn.style.display="inline-block";
+    log(e.stack||e.message,true);
+  }
+}
+
+$("save-now").addEventListener("click",()=>saveNow(false));
+$("export-save").addEventListener("click",e=>exportSaves(e.currentTarget));
+$("import-save").addEventListener("click",()=>$("file-input").click());
+$("file-input").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];if(f)importSaves(f,$("import-save"));e.target.value="";});
+$("fullscreen").addEventListener("click",async()=>{
+  try{if(!document.fullscreenElement)await gameShell.requestFullscreen();else await document.exitFullscreen();}catch(e){toast("Fullscreen unavailable");}
+});
+$("console-toggle").addEventListener("click",()=>{consoleEl.style.display=consoleEl.style.display==="block"?"none":"block";});
+$("restart").addEventListener("click",async()=>{await saveNow(true);location.reload();});
+$("reset-save").addEventListener("click",async()=>{
+  if(!confirm("Delete the saved Plants vs. Zombies data for this browser origin? This cannot be undone."))return;
+  try{
+    if(saveTimer){clearInterval(saveTimer);saveTimer=null;}
+    started=false;
+    const db=await openSaveDB();
+    await new Promise((resolve,reject)=>{const tx=db.transaction(["files","meta"],"readwrite");tx.objectStore("files").clear();tx.objectStore("meta").clear();tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+    toast("Saved data cleared — restarting");setTimeout(()=>location.reload(),700);
+  }catch(e){log("Reset failed: "+e.message,true);toast("Reset failed — open Console");}
+});
+retryBtn.addEventListener("click",()=>{runtimeReady=false;resourcesReady=false;started=false;window.Module=undefined;boot();});
+window.addEventListener("error",e=>log(e.message,true));
+window.addEventListener("unhandledrejection",e=>log(e.reason?.stack||e.reason,true));
+window.addEventListener("pagehide",()=>{if(saveTimer)clearInterval(saveTimer);saveNow(true);});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")saveNow(true);});
+
+boot();
+})();
+</script>
+</body>
+</html>
