@@ -137,6 +137,67 @@ const poll=setInterval(()=>{if(window.wasm&&window.wasm.Module&&window.wasm.Modu
     say("data_01.js loaded through the GitHub blob API.");
   }
 
+  // main.js wraps the URL constructor. Its construct trap assumes that
+  // the optional base argument always exists; some runtime calls omit it.
+  // Patch that assumption before executing the engine.
+  async function loadPatchedMainScript() {
+    const candidates = [
+      "https://cdn.jsdelivr.net/gh/AMoldyWaffle/SmallGames@main/Terraria/main.js",
+      "https://raw.githubusercontent.com/AMoldyWaffle/SmallGames/main/Terraria/main.js"
+    ];
+    let source = "";
+    const failures = [];
+    for (const url of candidates) {
+      try {
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        source = await response.text();
+        if (!source.includes('e[1].startsWith("blob:")')) {
+          throw new Error("Expected URL-constructor code was not found in main.js.");
+        }
+        break;
+      } catch (error) {
+        source = "";
+        failures.push(url + ": " + (error && error.message || error));
+      }
+    }
+    if (!source) {
+      throw new Error("Could not retrieve main.js for the URL compatibility patch. " + failures.join(" | "));
+    }
+
+    source = source.replace(
+      'e[1].startsWith("blob:")',
+      '(e[1] || "https://example.com/_framework/").startsWith("blob:")'
+    );
+    source = source.replace(
+      'e[0].endsWith(".js")',
+      '(typeof e[0] === "string" && e[0].endsWith(".js"))'
+    );
+
+    say("Applied URL-constructor compatibility patch. Starting Terraria engine…");
+    await new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+      const script = document.createElement("script");
+      let settled = false;
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        URL.revokeObjectURL(objectUrl);
+        script.remove();
+        error ? reject(error) : resolve();
+      };
+      const timer = setTimeout(
+        () => finish(new Error("Timed out executing the patched Terraria engine.")),
+        180000
+      );
+      script.onload = () => finish();
+      script.onerror = () => finish(new Error("The browser blocked the patched Terraria engine script."));
+      script.src = objectUrl;
+      document.head.appendChild(script);
+    });
+  }
+
   function loadScript(file) {
     const raw = `https://raw.githubusercontent.com/AMoldyWaffle/SmallGames/main/Terraria/${file}`;
     const sources = [
@@ -210,7 +271,7 @@ const poll=setInterval(()=>{if(window.wasm&&window.wasm.Module&&window.wasm.Modu
     say("Game data loaded. Installing original asset shim…");
     await loadScript("shim.js");
     say("Loading Terraria engine from GitHub…");
-    await loadScript("main.js");
+    await loadPatchedMainScript();
     say("Terraria engine started from SmallGames GitHub.");
   } catch (error) {
     console.error(error);
